@@ -14,18 +14,13 @@
 
 **AirScope** is a modern, real-time, security-hardened Windows wireless network analyzer built with Python, PySide6, and the Windows Native Wi-Fi API (`wlanapi.dll`). It delivers full wireless inspection parity (34 detail columns, 12 display/summary modes, raw 802.11 Information Element Hex/ASCII decoding, Wireshark `.pcap` Beacon export, and full CLI automation) wrapped in a clean high-DPI interface engineered from the **CERN _Guidelines for Developing a Good GUI_** and hardened with defense-in-depth application & data security.
 
-### Direct Download (Windows & iPhone / iOS)
+### Direct Download (Windows 10 / 11 x64 — No Python Required)
 
 [![Download AirScope.exe](https://img.shields.io/badge/Windows-AirScope.exe%20(48.5%20MB)-0F766E?style=for-the-badge&logo=windows)](https://github.com/dyemspol/Airscope/raw/main/release/AirScope.exe)
-[![Download AirScope.ipa](https://img.shields.io/badge/iPhone%20%2F%20iOS-AirScope.ipa%20(Sideload)-14B8A6?style=for-the-badge&logo=apple)](https://github.com/dyemspol/Airscope/releases)
-[![GitHub Releases](https://img.shields.io/badge/GitHub-Releases-475569?style=for-the-badge&logo=github)](https://github.com/dyemspol/Airscope/releases)
+[![GitHub Releases](https://img.shields.io/badge/GitHub-Releases-14B8A6?style=for-the-badge&logo=github)](https://github.com/dyemspol/Airscope/releases)
 
-- **Windows 10/11 (x64) 1-Click EXE**: [`release/AirScope.exe`](https://github.com/dyemspol/Airscope/raw/main/release/AirScope.exe) ([`SHA256SUMS.txt`](release/SHA256SUMS.txt))
-- **iPhone / iOS (`AirScope.ipa`)**: Built automatically via GitHub Actions (`macos-15`) and attached to **[GitHub Releases](https://github.com/dyemspol/Airscope/releases)** — install directly on iPhone 13 without the App Store using **[Sideloadly](https://sideloadly.io/)** or **[AltStore](https://altstore.io/)**:
-  1. Download `AirScope.ipa` from the latest GitHub Release on your Windows PC.
-  2. Connect your iPhone 13 via USB, open **Sideloadly** (or **AltStore**), drag in `AirScope.ipa`, and sign with your free Apple ID.
-  3. On your iPhone 13, go to **Settings → General → VPN & Device Management** → tap your Apple ID → **Trust**.
-  4. Open **AirScope** from your Home Screen!
+- **Windows 10/11 (x64) 1-Click EXE**: [`release/AirScope.exe`](https://github.com/dyemspol/Airscope/raw/main/release/AirScope.exe)
+- **SHA-256 Checksum**: [`release/SHA256SUMS.txt`](release/SHA256SUMS.txt)
 
 ---
 
