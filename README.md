@@ -8,6 +8,14 @@
 
 **AirScope** is a modern, real-time, security-hardened Windows wireless network analyzer built with Python, PySide6, and the Windows Native Wi-Fi API (`wlanapi.dll`). It delivers full wireless inspection parity (34 detail columns, 12 display/summary modes, raw 802.11 Information Element Hex/ASCII decoding, Wireshark `.pcap` Beacon export, and full CLI automation) wrapped in a clean high-DPI interface engineered from the **CERN _Guidelines for Developing a Good GUI_** and hardened with defense-in-depth application & data security.
 
+### Direct Download (Windows 10 / 11 x64 — No Python Required)
+
+[![Download AirScope.exe](https://img.shields.io/badge/Download-AirScope.exe%20(v3.0.1%20%7C%2048.3%20MB)-0F766E?style=for-the-badge&logo=windows)](https://github.com/dyemspol/Airscope/raw/main/release/AirScope.exe)
+[![GitHub Releases](https://img.shields.io/badge/GitHub-Releases-14B8A6?style=for-the-badge&logo=github)](https://github.com/dyemspol/Airscope/releases)
+
+- **1-Click Direct EXE**: [`release/AirScope.exe`](https://github.com/dyemspol/Airscope/raw/main/release/AirScope.exe)
+- **SHA-256 Checksum**: [`release/SHA256SUMS.txt`](release/SHA256SUMS.txt)
+
 ---
 
 ## Dashboard Preview
