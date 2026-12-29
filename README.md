@@ -1,10 +1,16 @@
-# AirScope v3.00 — Modern & Secure Windows Wi-Fi Network Analyzer
+<p align="center">
+  <img src="assets/airscope-logo.png" alt="AirScope Logo" width="128" />
+</p>
 
-![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64)-0F766E)
-![Python](https://img.shields.io/badge/Python-3.11%2B-0F766E)
-![UI](https://img.shields.io/badge/GUI-PySide6%20(CERN%20Guided)-14B8A6)
-![Security](https://img.shields.io/badge/Security-DPAPI%20%7C%20PBKDF2%20%7C%20Offline-15803D)
-![License](https://img.shields.io/badge/License-MIT-475569)
+<h1 align="center">AirScope v3.00 — Modern & Secure Windows Wi-Fi Network Analyzer</h1>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64)-0F766E" alt="Platform" />
+  <img src="https://img.shields.io/badge/Python-3.11%2B-0F766E" alt="Python" />
+  <img src="https://img.shields.io/badge/GUI-PySide6%20(CERN%20Guided)-14B8A6" alt="GUI" />
+  <img src="https://img.shields.io/badge/Security-DPAPI%20%7C%20PBKDF2%20%7C%20Offline-15803D" alt="Security" />
+  <img src="https://img.shields.io/badge/License-MIT-475569" alt="License" />
+</p>
 
 **AirScope** is a modern, real-time, security-hardened Windows wireless network analyzer built with Python, PySide6, and the Windows Native Wi-Fi API (`wlanapi.dll`). It delivers full wireless inspection parity (34 detail columns, 12 display/summary modes, raw 802.11 Information Element Hex/ASCII decoding, Wireshark `.pcap` Beacon export, and full CLI automation) wrapped in a clean high-DPI interface engineered from the **CERN _Guidelines for Developing a Good GUI_** and hardened with defense-in-depth application & data security.
 

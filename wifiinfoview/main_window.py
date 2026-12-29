@@ -91,8 +91,19 @@ from .widgets import (
 from .wlan_api import WlanScanner, assign_mac_groups, generate_demo_networks, restart_wlan_service
 
 
+def _resource_path(rel_path: str) -> Path:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+    return base / rel_path
+
+
 def create_app_icon(accent_hex: str = "#0F766E") -> QIcon:
-    """Synthesize a crisp, vector-clean Wi-Fi radar icon."""
+    """Load the official AirScope logo PNG/ICO, falling back to a synthesized vector icon."""
+    for candidate in ("assets/airscope-logo.png", "assets/airscope.ico"):
+        p = _resource_path(candidate)
+        if p.is_file():
+            icon = QIcon(str(p))
+            if not icon.isNull():
+                return icon
     pm = QPixmap(64, 64)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)

@@ -73,7 +73,9 @@ def generate_ico(out_path: Path) -> None:
 def build_exe() -> int:
     root = Path(__file__).resolve().parent
     ico_path = root / "assets" / "airscope.ico"
-    generate_ico(ico_path)
+    logo_path = root / "assets" / "airscope-logo.png"
+    if not ico_path.is_file():
+        generate_ico(ico_path)
 
     cmd = [
         sys.executable,
@@ -93,8 +95,10 @@ def build_exe() -> int:
         "unittest",
         "--exclude-module",
         "pydoc",
-        str(root / "main.py"),
     ]
+    if logo_path.is_file():
+        cmd += ["--add-data", f"{logo_path};assets"]
+    cmd.append(str(root / "main.py"))
     print("Running:", " ".join(cmd))
     res = subprocess.run(cmd, cwd=str(root))
     if res.returncode == 0:

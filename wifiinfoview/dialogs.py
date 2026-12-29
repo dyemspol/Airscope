@@ -465,9 +465,23 @@ class AboutDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
 
+        import sys
+        from PySide6.QtGui import QPixmap
+        hdr_row = QHBoxLayout()
+        base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+        logo_file = base / "assets" / "airscope-logo.png"
+        if logo_file.is_file():
+            lbl_logo = QLabel()
+            pm = QPixmap(str(logo_file)).scaled(
+                52, 52, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+            )
+            lbl_logo.setPixmap(pm)
+            hdr_row.addWidget(lbl_logo)
+
         title = QLabel(f"<b>{__app_name__} v{__version__}</b>")
         title.setStyleSheet("font-size: 13pt;")
-        layout.addWidget(title)
+        hdr_row.addWidget(title, 1)
+        layout.addLayout(hdr_row)
 
         desc = QLabel(
             "A modern, security-hardened Windows wireless network analyzer with real-time "
