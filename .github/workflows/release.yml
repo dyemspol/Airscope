@@ -1,4 +1,4 @@
-name: Build & Publish AirScope Release
+name: Build & Publish AirScope Release + Package
 
 on:
   push:
@@ -7,12 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v3.0.0)"
+        description: "Release tag (e.g. v3.0.1)"
         required: true
-        default: "v3.0.0"
+        default: "v3.0.1"
 
 permissions:
   contents: write
+  packages: write
 
 jobs:
   build-windows-release:
@@ -44,6 +45,15 @@ jobs:
           "$hash  AirScope.exe" | Out-File -Encoding ascii -FilePath "dist\SHA256SUMS.txt"
           Get-Content "dist\SHA256SUMS.txt"
 
+      - name: Upload Windows binary artifact for GitHub Packages job
+        uses: actions/upload-artifact@v4
+        with:
+          name: airscope-windows-x64
+          path: |
+            dist/AirScope.exe
+            dist/SHA256SUMS.txt
+          retention-days: 7
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -73,3 +83,39 @@ jobs:
           files: |
             dist/AirScope.exe
             dist/SHA256SUMS.txt
+
+  publish-github-package:
+    needs: build-windows-release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built Windows release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: airscope-windows-x64
+          path: release_pkg
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & Push AirScope OCI Release Package to GitHub Packages
+        env:
+          TAG_NAME: ${{ inputs.tag || github.ref_name }}
+          REPO_LOWER: ${{ github.repository }}
+        run: |
+          IMAGE="ghcr.io/$(echo "$REPO_LOWER" | tr '[:upper:]' '[:lower:]')"
+          cat <<'EOF' > release_pkg/Dockerfile
+          FROM scratch
+          LABEL org.opencontainers.image.title="AirScope"
+          LABEL org.opencontainers.image.description="Modern & Secure Windows Wi-Fi Network Analyzer (Standalone AirScope.exe + SHA256SUMS)"
+          LABEL org.opencontainers.image.source="https://github.com/dyemspol/Airscope"
+          LABEL org.opencontainers.image.licenses="MIT"
+          COPY AirScope.exe /AirScope.exe
+          COPY SHA256SUMS.txt /SHA256SUMS.txt
+          EOF
+          docker build -t "${IMAGE}:${TAG_NAME}" -t "${IMAGE}:latest" release_pkg
+          docker push "${IMAGE}:${TAG_NAME}"
+          docker push "${IMAGE}:latest"

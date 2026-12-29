@@ -10,11 +10,22 @@
 
 ---
 
-## Download (Windows Release)
+## Dashboard Preview
+
+### Modern Dark Theme
+![AirScope Dashboard — Modern Dark Theme](assets/screenshot-dark.png)
+
+### Modern Light Theme
+![AirScope Dashboard — Modern Light Theme](assets/screenshot-light.png)
+
+---
+
+## Download (Windows Release & GitHub Packages)
 
 > **Note:** AirScope is a native **Windows desktop application** (`.exe`) using Windows `wlanapi.dll` and `crypt32.dll` (not an Android `.apk`).
 
-Download the standalone single-file executable (**`AirScope.exe`**, no Python installation required) from the **[GitHub Releases](https://github.com/dyemspol/Airscope/releases)** page.
+- **GitHub Releases (Direct Download)**: Download standalone **`AirScope.exe`** and **`SHA256SUMS.txt`** from **[GitHub Releases](https://github.com/dyemspol/Airscope/releases)**.
+- **GitHub Packages (GHCR OCI Package)**: Published to `ghcr.io/dyemspol/airscope` under the repository's **[Packages](https://github.com/dyemspol/Airscope/packages)** tab.
 
 ### Windows 11 24H2+ Requirement
 Starting with Windows 11 24H2, Windows requires Location access for desktop Wi-Fi scanners:
