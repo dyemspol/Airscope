@@ -1,0 +1,75 @@
+name: Build & Publish AirScope Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v3.0.0)"
+        required: true
+        default: "v3.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Run Static (AST) & Dynamic Security Test Suite
+        run: python tests/test_security_suite.py
+
+      - name: Build standalone AirScope.exe
+        run: python build_exe.py
+
+      - name: Generate SHA-256 Checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash -Algorithm SHA256 -Path "dist\AirScope.exe").Hash
+          "$hash  AirScope.exe" | Out-File -Encoding ascii -FilePath "dist\SHA256SUMS.txt"
+          Get-Content "dist\SHA256SUMS.txt"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: "AirScope ${{ inputs.tag || github.ref_name }} — Modern & Secure Windows Wi-Fi Analyzer"
+          generate_release_notes: true
+          body: |
+            ## AirScope ${{ inputs.tag || github.ref_name }} (Windows x64 Standalone Release)
+
+            > **Platform Note:** AirScope is a native **Windows 10 / 11 (x64)** desktop executable (`.exe`) built on the Windows Native Wi-Fi API (`wlanapi.dll`) and Windows DPAPI (`crypt32.dll`), not an Android `.apk`.
+
+            ### What's Included
+            - **`AirScope.exe`** — Single-file standalone Windows executable (no Python installation required).
+            - **`SHA256SUMS.txt`** — SHA-256 integrity checksum for verifying the downloaded binary.
+
+            ### Highlights
+            - **Real-Time Wi-Fi Scanning & Telemetry**: 4-card live KPI strip (Live Networks, Connected AP, 2.4/5/6 GHz Spectrum Split, Security Posture), 34 detail columns including **AP Brand**, 12 Display & Summary Modes (`Ctrl+1`/`Ctrl+2`), and Lower-Pane 802.11 Information Elements + Hex/ASCII Inspector.
+            - **Defense-in-Depth Security**:
+              - 100% local/offline (0 sockets, 0 telemetry, verified by automated AST security suite).
+              - Windows DPAPI encryption + SHA-256 integrity for `AirScope.cfg` and `AirScope_MAC_List.txt`.
+              - PBKDF2-SHA256 App Lock (`Ctrl+L`) with 5-attempt exponential brute-force lockout.
+              - Real-time **Evil Twin / Security Downgrade** alerts, **Privacy Masking** (`Ctrl+Shift+P`), CSV Formula Injection Guard (CWE-1236), untrusted beacon BiDi/control-char stripping, and **Architecture & Hash-Chained Security Audit Log** visualizer.
+            - **Export & CLI**: CSV, Tab, TXT, Tabular, HTML, XML, JSON, Wireshark `.pcap` Beacon frames (`Ctrl+E`), and full CLI automation switches.
+
+            ### Windows 11 24H2+ Note
+            Enable **Settings → Privacy & security → Location → Let desktop apps access your location** so Windows allows desktop Wi-Fi scanning.
+          files: |
+            dist/AirScope.exe
+            dist/SHA256SUMS.txt
