@@ -514,6 +514,19 @@ class MainWindow(QMainWindow):
         tb.setIconSize(QSize(16, 16))
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, tb)
 
+        # Official AirScope brand logo badge on top-left
+        logo_file = _resource_path("assets/airscope-logo.png")
+        if logo_file.is_file():
+            brand_lbl = QLabel()
+            brand_pm = QPixmap(str(logo_file)).scaled(
+                22, 22, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+            )
+            brand_lbl.setPixmap(brand_pm)
+            brand_lbl.setContentsMargins(2, 0, 4, 0)
+            brand_lbl.setToolTip(f"{__app_name__} v{__version__}")
+            tb.addWidget(brand_lbl)
+            tb.addSeparator()
+
         self._add_tb_btn(tb, "Scan", "scan", "Scan wireless networks now (F5)", self.trigger_scan)
         self.btn_pause = self._add_tb_btn(
             tb, "Pause", "pause", "Pause or resume live scanning", self._toggle_pause, checkable=True
