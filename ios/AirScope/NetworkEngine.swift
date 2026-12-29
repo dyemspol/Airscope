@@ -4,21 +4,126 @@ import NetworkExtension
 import CoreLocation
 import Darwin
 
+// MARK: - Models
+
+struct WiFiSnapshot {
+    var ssid: String = "Not Connected"
+    var bssid: String = "—"
+    var apBrand: String = "—"
+    var localIP: String = "—"
+    var subnetMask: String = "—"
+    var gatewayGuess: String = "—"
+    var interfaceName: String = "en0"
+    var connectionType: String = "Detecting..."
+    var isConnectedWiFi: Bool = false
+    var isVPNActive: Bool = false
+    var locationAuthorized: Bool = false
+    var lastUpdated: Date = Date()
+}
+
+struct DiscoveredDevice: Identifiable, Hashable {
+    let id: String
+    let ip: String
+    let hostname: String
+    let openPorts: [Int]
+    let latencyMs: Double
+    let isGateway: Bool
+}
+
+struct PingSample: Identifiable {
+    let id = UUID()
+    let timestamp: Date
+    let latencyMs: Double? // nil = timeout / packet loss
+}
+
+// MARK: - OUI / AP Brand Lookup
+
+enum APBrandLookup {
+    private static let ouiBrands: [String: String] = [
+        "60123C": "Ruijie", "58696C": "Ruijie", "001A4D": "Ruijie", "14144B": "Ruijie", "800588": "Ruijie",
+        "E0E1A9": "LB-LINK",
+        "200DB0": "Comfast", "40A5EF": "Comfast",
+        "04D4C4": "ASUS", "0C9D92": "ASUS", "107B44": "ASUS", "244BFE": "ASUS", "305A3A": "ASUS", "F02F74": "ASUS",
+        "18E829": "Ubiquiti", "0418D6": "Ubiquiti", "24A43C": "Ubiquiti", "7483C2": "Ubiquiti", "788A20": "Ubiquiti", "F09FC2": "Ubiquiti",
+        "A42BB0": "TP-Link", "085700": "TP-Link", "14CC20": "TP-Link", "18D6C7": "TP-Link", "50C7BF": "TP-Link", "60E327": "TP-Link", "B0BE76": "TP-Link", "C025E9": "TP-Link", "E848B8": "TP-Link",
+        "548998": "Huawei", "001E10": "Huawei", "04F938": "Huawei", "283152": "Huawei", "70723C": "Huawei", "E0247F": "Huawei",
+        "0019C6": "ZTE", "146080": "ZTE", "48282F": "ZTE", "78312B": "ZTE", "DC7144": "ZTE",
+        "000AC2": "FiberHome", "048D38": "FiberHome", "2C9E5F": "FiberHome", "68A0F6": "FiberHome", "C850E9": "FiberHome",
+        "204E7F": "Netgear", "001F33": "Netgear", "288088": "Netgear", "30469A": "Netgear", "744401": "Netgear", "A040A0": "Netgear",
+        "C83A35": "Tenda", "0495E6": "Tenda", "500FF5": "Tenda", "D83214": "Tenda",
+        "34E894": "Mercusys", "C006C3": "Mercusys", "98254A": "Mercusys",
+        "001B11": "D-Link", "1062EB": "D-Link", "28107B": "D-Link", "FC7516": "D-Link",
+        "000F66": "Linksys", "00259C": "Linksys", "48F8B3": "Linksys",
+        "001E13": "Cisco", "2C542D": "Cisco", "CC46D6": "Cisco",
+        "000B86": "Aruba", "24DE9A": "Aruba", "6CF37F": "Aruba",
+        "4C5E0C": "MikroTik", "D4CA6D": "MikroTik", "C4AD34": "MikroTik", "B869F4": "MikroTik",
+        "0017F2": "Apple", "28CFE9": "Apple", "68A86D": "Apple", "A483E7": "Apple", "F01898": "Apple",
+        "009EC8": "Xiaomi", "286C07": "Xiaomi", "640980": "Xiaomi", "C40BCB": "Xiaomi",
+        "30C50F": "OPPO",
+        "E4956E": "GL.iNet", "9483C4": "GL.iNet",
+        "000456": "Cambium", "BC9FEF": "Cambium"
+    ]
+
+    static func lookup(bssid: String, ssid: String = "") -> String {
+        let hex = bssid.replacingOccurrences(of: ":", with: "")
+            .replacingOccurrences(of: "-", with: "")
+            .uppercased()
+        if hex.count >= 6 {
+            let prefix = String(hex.prefix(6))
+            if let brand = ouiBrands[prefix] {
+                return brand
+            }
+            // Check locally administered bit stripped
+            if let firstByte = UInt8(String(prefix.prefix(2)), radix: 16), (firstByte & 0x02) != 0 {
+                let alt = String(format: "%02X", firstByte & ~0x02) + String(prefix.dropFirst(2))
+                if let brand = ouiBrands[alt] {
+                    return brand
+                }
+            }
+        }
+        let low = ssid.lowercased()
+        if low.contains("tp-link") || low.contains("archer") { return "TP-Link" }
+        if low.contains("asus") { return "ASUS" }
+        if low.contains("huawei") || low.contains("pldt") { return "Huawei / ISP" }
+        if low.contains("netgear") { return "Netgear" }
+        if low.contains("unifi") { return "Ubiquiti" }
+        if low.contains("ruijie") || low.contains("reyee") { return "Ruijie" }
+        if low.contains("tenda") { return "Tenda" }
+        return "Unknown"
+    }
+
+    static func maskMAC(_ mac: String) -> String {
+        let parts = mac.split(separator: ":")
+        guard parts.count == 6 else { return mac }
+        return "\(parts[0]):\(parts[1]):\(parts[2]):**:**:**"
+    }
+
+    static func maskSSID(_ ssid: String) -> String {
+        guard ssid.count > 4, ssid != "Not Connected" else { return ssid }
+        return "\(ssid.prefix(2))****\(ssid.suffix(2))"
+    }
+}
+
+// MARK: - Live Network Engine
+
 @MainActor
 final class NetworkEngine: NSObject, ObservableObject, CLLocationManagerDelegate {
-    @Published var info = CurrentNetworkInfo()
-    @Published var hosts: [DiscoveredHost] = []
-    @Published var latencyHistory: [LatencySample] = []
-    @Published var currentLatencyMs: Int = 0
-    @Published var jitterMs: Int = 0
-    @Published var isScanningLAN: Bool = false
-    @Published var lastUpdated: Date = Date()
-    @Published var securityChecks: [SecurityCheckItem] = []
+    @Published var snapshot = WiFiSnapshot()
+    @Published var devices: [DiscoveredDevice] = []
+    @Published var isScanningLAN = false
+    @Published var lanProgress: Double = 0.0
 
-    private let monitor = NWPathMonitor()
-    private let monitorQueue = DispatchQueue(label: "com.dyemspol.airscope.pathmonitor")
+    @Published var pingHost: String = "1.1.1.1"
+    @Published var pingPort: UInt16 = 443
+    @Published var isPinging = false
+    @Published var pingSamples: [PingSample] = []
+
+    private let pathMonitor = NWPathMonitor()
+    private let monitorQueue = DispatchQueue(label: "com.dyemspol.airscope.path")
     private let locationManager = CLLocationManager()
-    private var timer: Timer?
+    private var refreshTimer: Timer?
+    private var pingTask: Task<Void, Never>?
+    private var lanTask: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -30,236 +135,240 @@ final class NetworkEngine: NSObject, ObservableObject, CLLocationManagerDelegate
         locationManager.requestWhenInUseAuthorization()
     }
 
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        Task { @MainActor in
+            self.refreshWiFiSnapshot()
+        }
+    }
+
     func startMonitoring() {
-        monitor.pathUpdateHandler = { [weak self] path in
-            Task { @MainActor in
-                self?.handlePathUpdate(path)
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let connType: String
+            if path.usesInterfaceType(.wifi) {
+                connType = "Wi-Fi"
+            } else if path.usesInterfaceType(.cellular) {
+                connType = "Cellular"
+            } else if path.usesInterfaceType(.wiredEthernet) {
+                connType = "Ethernet"
+            } else {
+                connType = path.status == .satisfied ? "Online" : "Offline"
+            }
+            let isWifi = path.usesInterfaceType(.wifi)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.snapshot.connectionType = connType
+                self.snapshot.isConnectedWiFi = isWifi
+                self.refreshWiFiSnapshot()
             }
         }
-        monitor.start(queue: monitorQueue)
-        refreshAll()
+        pathMonitor.start(queue: monitorQueue)
+        refreshWiFiSnapshot()
 
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+        refreshTimer?.invalidate()
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.measureGatewayLatency()
+                self?.refreshWiFiSnapshot()
             }
         }
     }
 
-    func refreshAll() {
-        readLocalInterfaces()
-        fetchCurrentHotspot()
-        measureGatewayLatency()
-        evaluateSecurity()
-        lastUpdated = Date()
-    }
+    func refreshWiFiSnapshot() {
+        let auth = locationManager.authorizationStatus
+        snapshot.locationAuthorized = (auth == .authorizedWhenInUse || auth == .authorizedAlways)
 
-    private func handlePathUpdate(_ path: NWPath) {
-        info.isConnected = (path.status == .satisfied)
-        info.isExpensive = path.isExpensive
-        info.isConstrained = path.isConstrained
-        info.supportsIPv6 = path.supportsIPv6
-        if path.usesInterfaceType(.wifi) {
-            info.interfaceType = "Wi-Fi"
-        } else if path.usesInterfaceType(.cellular) {
-            info.interfaceType = "Cellular"
-        } else if path.usesInterfaceType(.wiredEthernet) {
-            info.interfaceType = "Ethernet"
-        } else {
-            info.interfaceType = info.isConnected ? "Other" : "Offline"
+        let iface = readLocalInterfaces()
+        snapshot.localIP = iface.ip
+        snapshot.subnetMask = iface.mask
+        snapshot.gatewayGuess = iface.gatewayGuess
+        snapshot.interfaceName = iface.name
+        snapshot.isVPNActive = iface.vpnActive
+        snapshot.lastUpdated = Date()
+
+        if pingHost == "1.1.1.1" && iface.gatewayGuess != "—" && !isPinging && pingSamples.isEmpty {
+            pingHost = iface.gatewayGuess
+            pingPort = 80
         }
-        readLocalInterfaces()
-        fetchCurrentHotspot()
-        evaluateSecurity()
-        lastUpdated = Date()
-    }
 
-    private func readLocalInterfaces() {
-        var ifaddr: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr else { return }
-        defer { freeifaddrs(ifaddr) }
-
-        var foundVPN = false
-        var ptr: UnsafeMutablePointer<ifaddrs>? = firstAddr
-        while let current = ptr {
-            let name = String(cString: current.pointee.ifa_name)
-            if name.hasPrefix("utun") || name.hasPrefix("ipsec") || name.hasPrefix("ppp") {
-                if (Int32(current.pointee.ifa_flags) & IFF_UP) != 0 {
-                    foundVPN = true
+        NEHotspotNetwork.fetchCurrent { [weak self] network in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let net = network {
+                    let bssidUpper = net.bssid.uppercased()
+                    self.snapshot.ssid = net.ssid
+                    self.snapshot.bssid = bssidUpper
+                    self.snapshot.apBrand = APBrandLookup.lookup(bssid: bssidUpper, ssid: net.ssid)
+                } else if !self.snapshot.isConnectedWiFi {
+                    self.snapshot.ssid = "Not Connected"
+                    self.snapshot.bssid = "—"
+                    self.snapshot.apBrand = "—"
+                } else if !self.snapshot.locationAuthorized {
+                    self.snapshot.ssid = "Grant Location to read SSID"
+                    self.snapshot.bssid = "—"
+                    self.snapshot.apBrand = "—"
                 }
             }
-            if let addr = current.pointee.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET) {
-                if name == "en0" || name == "en1" {
-                    var hostBuf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                    getnameinfo(addr, socklen_t(addr.pointee.sa_len), &hostBuf, socklen_t(hostBuf.count), nil, 0, NI_NUMERICHOST)
-                    let ip = String(cString: hostBuf)
-                    info.localIP = ip
-                    info.interfaceName = name
+        }
+    }
 
-                    if let mask = current.pointee.ifa_netmask {
-                        var maskBuf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                        getnameinfo(mask, socklen_t(mask.pointee.sa_len), &maskBuf, socklen_t(maskBuf.count), nil, 0, NI_NUMERICHOST)
-                        info.subnetMask = String(cString: maskBuf)
-                    }
-                    let octets = ip.split(separator: ".")
-                    if octets.count == 4 {
-                        info.gatewayGuess = "\(octets[0]).\(octets[1]).\(octets[2]).1"
-                    }
+    // MARK: - POSIX Interface Reader
+
+    private func readLocalInterfaces() -> (ip: String, mask: String, gatewayGuess: String, name: String, vpnActive: Bool) {
+        var ip = "—"
+        var mask = "—"
+        var gw = "—"
+        var ifaceName = "en0"
+        var vpnActive = false
+
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr else {
+            return (ip, mask, gw, ifaceName, vpnActive)
+        }
+        defer { freeifaddrs(ifaddr) }
+
+        var ptr: UnsafeMutablePointer<ifaddrs>? = firstAddr
+        while let current = ptr {
+            let flags = Int32(current.pointee.ifa_flags)
+            let isUp = (flags & IFF_UP) != 0
+            let name = String(cString: current.pointee.ifa_name)
+
+            if isUp && (name.hasPrefix("utun") || name.hasPrefix("ipsec") || name.hasPrefix("ppp")) {
+                if let addr = current.pointee.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET) {
+                    vpnActive = true
+                }
+            }
+
+            if isUp && name == "en0",
+               let addr = current.pointee.ifa_addr,
+               addr.pointee.sa_family == UInt8(AF_INET) {
+                var hostBuf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                getnameinfo(addr, socklen_t(addr.pointee.sa_len), &hostBuf, socklen_t(hostBuf.count), nil, 0, NI_NUMERICHOST)
+                ip = String(cString: hostBuf)
+                ifaceName = name
+
+                if let netmask = current.pointee.ifa_netmask {
+                    var maskBuf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                    getnameinfo(netmask, socklen_t(netmask.pointee.sa_len), &maskBuf, socklen_t(maskBuf.count), nil, 0, NI_NUMERICHOST)
+                    mask = String(cString: maskBuf)
+                }
+
+                let octets = ip.split(separator: ".")
+                if octets.count == 4 {
+                    gw = "\(octets[0]).\(octets[1]).\(octets[2]).1"
                 }
             }
             ptr = current.pointee.ifa_next
         }
-        info.usesVPN = foundVPN
+        return (ip, mask, gw, ifaceName, vpnActive)
     }
 
-    private func fetchCurrentHotspot() {
-        NEHotspotNetwork.fetchCurrent { [weak self] network in
-            Task { @MainActor in
-                guard let self = self else { return }
-                if let net = network {
-                    self.info.ssid = net.ssid
-                    self.info.bssid = net.bssid.uppercased()
-                    self.info.apBrand = BrandDetector.detect(bssid: net.bssid, ssid: net.ssid)
-                } else if self.info.interfaceType == "Wi-Fi" {
-                    if self.info.ssid == "Not Available" {
-                        self.info.ssid = "Wi-Fi (Grant Location for SSID)"
-                    }
-                }
-                self.evaluateSecurity()
-            }
-        }
-    }
+    // MARK: - Asynchronous LAN Subnet Scanner
 
-    func measureGatewayLatency() {
-        let target = (info.gatewayGuess != "—" && info.interfaceType == "Wi-Fi") ? info.gatewayGuess : "1.1.1.1"
-        let port: UInt16 = (target == "1.1.1.1") ? 443 : 80
-        Task.detached { [weak self] in
-            let ms = await Self.tcpProbe(host: target, port: port, timeoutSec: 1.2)
-            await MainActor.run {
-                guard let self = self else { return }
-                if let measured = ms {
-                    let prev = self.currentLatencyMs
-                    self.currentLatencyMs = measured
-                    self.jitterMs = prev > 0 ? abs(measured - prev) : 0
-                    self.latencyHistory.append(LatencySample(timestamp: Date(), ms: Double(measured)))
-                    if self.latencyHistory.count > 24 {
-                        self.latencyHistory.removeFirst()
-                    }
-                }
-                self.lastUpdated = Date()
-            }
-        }
-    }
-
-    func scanLocalSubnet() {
-        guard !isScanningLAN else { return }
-        let octets = info.localIP.split(separator: ".")
+    func startLANScan() {
+        lanTask?.cancel()
+        let octets = snapshot.localIP.split(separator: ".")
         guard octets.count == 4 else { return }
         let prefix = "\(octets[0]).\(octets[1]).\(octets[2])"
+        let gwIP = snapshot.gatewayGuess
+
+        devices = []
         isScanningLAN = true
-        hosts = []
+        lanProgress = 0.0
 
-        // Scan key router/AP/server host addresses quickly without flooding the LAN
-        let candidateEnds = [1, 2, 3, 4, 5, 10, 20, 50, 100, 101, 102, 150, 200, 250, 254]
-        let probePorts: [UInt16] = [80, 443, 22, 53, 8080]
+        lanTask = Task {
+            let total = 254
+            let batchSize = 32
+            var completed = 0
 
-        Task.detached { [weak self] in
-            var found: [DiscoveredHost] = []
-            await withTaskGroup(of: DiscoveredHost?.self) { group in
-                for end in candidateEnds {
-                    let ip = "\(prefix).\(end)"
-                    group.addTask {
-                        var open: [Int] = []
-                        var bestMs = 999
-                        for p in probePorts {
-                            if let ms = await Self.tcpProbe(host: ip, port: p, timeoutSec: 0.45) {
-                                open.append(Int(p))
-                                bestMs = min(bestMs, ms)
+            for start in stride(from: 1, through: total, by: batchSize) {
+                if Task.isCancelled { break }
+                let end = min(start + batchSize - 1, total)
+                await withTaskGroup(of: DiscoveredDevice?.self) { group in
+                    for host in start...end {
+                        let ip = "\(prefix).\(host)"
+                        group.addTask {
+                            await Self.probeHost(ip: ip, isGateway: ip == gwIP)
+                        }
+                    }
+                    for await result in group {
+                        completed += 1
+                        if let dev = result {
+                            self.devices.append(dev)
+                            self.devices.sort { lhs, rhs in
+                                if lhs.isGateway != rhs.isGateway { return lhs.isGateway }
+                                return Self.ipSortKey(lhs.ip) < Self.ipSortKey(rhs.ip)
                             }
                         }
-                        guard !open.isEmpty else { return nil }
-                        let role = (end == 1 || end == 254) ? "Router / Gateway" : "LAN Host / AP"
-                        let hint: String
-                        if open.contains(53) && (open.contains(80) || open.contains(443)) {
-                            hint = "Wi-Fi Router / DNS Gateway"
-                        } else if open.contains(22) {
-                            hint = "Managed AP / Linux Host"
-                        } else if open.contains(80) || open.contains(443) {
-                            hint = "Web Admin / AP Portal"
-                        } else {
-                            hint = "Active Network Device"
-                        }
-                        return DiscoveredHost(id: ip, ip: ip, role: role, latencyMs: bestMs, openPorts: open, hint: hint)
                     }
                 }
-                for await item in group {
-                    if let h = item { found.append(h) }
-                }
+                self.lanProgress = Double(completed) / Double(total)
             }
-            found.sort { $0.latencyMs < $1.latencyMs }
-            await MainActor.run {
-                self?.hosts = found
-                self?.isScanningLAN = false
-                self?.evaluateSecurity()
-            }
+            self.isScanningLAN = false
+            self.lanProgress = 1.0
         }
     }
 
-    private func evaluateSecurity() {
-        var checks: [SecurityCheckItem] = []
-        checks.append(
-            SecurityCheckItem(
-                title: "Local-Only Telemetry",
-                status: "Protected",
-                isSafe: true,
-                detail: "Zero third-party analytics, zero cloud sync, zero background tracking."
-            )
-        )
-        checks.append(
-            SecurityCheckItem(
-                title: "VPN / Encrypted Tunnel",
-                status: info.usesVPN ? "Active" : "Not Detected",
-                isSafe: info.usesVPN,
-                detail: info.usesVPN
-                    ? "Active VPN tunnel interface detected on this iPhone."
-                    : "Traffic is sent directly over the current local Wi-Fi/cellular gateway."
-            )
-        )
-        let hasPlainAdmin = hosts.contains { $0.openPorts.contains(80) && !$0.openPorts.contains(443) }
-        checks.append(
-            SecurityCheckItem(
-                title: "Local Gateway HTTPS",
-                status: hasPlainAdmin ? "HTTP Only" : "OK",
-                isSafe: !hasPlainAdmin,
-                detail: hasPlainAdmin
-                    ? "A discovered router/AP exposes HTTP (port 80) without HTTPS (port 443)."
-                    : "No HTTP-only gateway admin portal detected in the latest LAN scan."
-            )
-        )
-        let goodLatency = currentLatencyMs == 0 || currentLatencyMs < 80
-        checks.append(
-            SecurityCheckItem(
-                title: "Gateway Link Stability",
-                status: currentLatencyMs > 0 ? "\(currentLatencyMs) ms" : "Measuring",
-                isSafe: goodLatency,
-                detail: goodLatency
-                    ? "Gateway response time and jitter are healthy."
-                    : "Elevated gateway latency detected — possible Wi-Fi congestion or interference."
-            )
-        )
-        securityChecks = checks
+    func stopLANScan() {
+        lanTask?.cancel()
+        isScanningLAN = false
     }
 
-    nonisolated private static func tcpProbe(host: String, port: UInt16, timeoutSec: Double) async -> Int? {
-        await withCheckedContinuation { continuation in
-            let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!)
-            let conn = NWConnection(to: endpoint, using: .tcp)
-            let start = Date()
-            var finished = false
-            let lock = NSLock()
+    nonisolated private static func ipSortKey(_ ip: String) -> UInt32 {
+        let p = ip.split(separator: ".").compactMap { UInt32($0) }
+        guard p.count == 4 else { return 0 }
+        return (p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]
+    }
 
-            func finish(_ value: Int?) {
+    nonisolated private static func probeHost(ip: String, isGateway: Bool) async -> DiscoveredDevice? {
+        let ports: [UInt16] = [80, 443, 22, 53, 445, 8080, 62078]
+        var open: [Int] = []
+        var bestLatency: Double = .infinity
+
+        for port in ports {
+            if let ms = await tcpProbe(host: ip, port: port, timeoutMs: 280) {
+                open.append(Int(port))
+                bestLatency = min(bestLatency, ms)
+                if open.count >= 3 { break }
+            }
+        }
+        guard !open.isEmpty else { return nil }
+        let hostName = reverseDNS(ip: ip) ?? (isGateway ? "Router / Gateway" : "Network Device")
+        return DiscoveredDevice(
+            id: ip,
+            ip: ip,
+            hostname: hostName,
+            openPorts: open,
+            latencyMs: bestLatency,
+            isGateway: isGateway
+        )
+    }
+
+    nonisolated private static func reverseDNS(ip: String) -> String? {
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        guard inet_pton(AF_INET, ip, &addr.sin_addr) == 1 else { return nil }
+        var hostBuf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        let res = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                getnameinfo(sa, socklen_t(MemoryLayout<sockaddr_in>.size), &hostBuf, socklen_t(hostBuf.count), nil, 0, 0)
+            }
+        }
+        guard res == 0 else { return nil }
+        let name = String(cString: hostBuf)
+        return (name.isEmpty || name == ip) ? nil : name
+    }
+
+    nonisolated static func tcpProbe(host: String, port: UInt16, timeoutMs: UInt64 = 1200) async -> Double? {
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else { return nil }
+        let start = CFAbsoluteTimeGetCurrent()
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
+        let queue = DispatchQueue(label: "com.dyemspol.airscope.probe")
+
+        return await withCheckedContinuation { continuation in
+            let lock = NSLock()
+            var finished = false
+
+            func finish(_ value: Double?) {
                 lock.lock()
                 defer { lock.unlock() }
                 guard !finished else { return }
@@ -271,7 +380,7 @@ final class NetworkEngine: NSObject, ObservableObject, CLLocationManagerDelegate
             conn.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
-                    let elapsed = max(1, Int(Date().timeIntervalSince(start) * 1000.0))
+                    let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
                     finish(elapsed)
                 case .failed, .cancelled:
                     finish(nil)
@@ -279,10 +388,63 @@ final class NetworkEngine: NSObject, ObservableObject, CLLocationManagerDelegate
                     break
                 }
             }
-            conn.start(queue: DispatchQueue.global(qos: .utility))
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSec) {
+            conn.start(queue: queue)
+            queue.asyncAfter(deadline: .now() + .milliseconds(Int(timeoutMs))) {
                 finish(nil)
             }
         }
+    }
+
+    // MARK: - Live Ping Monitor
+
+    func togglePing() {
+        if isPinging {
+            stopPing()
+        } else {
+            startPing()
+        }
+    }
+
+    func startPing() {
+        pingTask?.cancel()
+        isPinging = true
+        let targetHost = pingHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetPort = pingPort
+        guard !targetHost.isEmpty else {
+            isPinging = false
+            return
+        }
+        pingTask = Task {
+            while !Task.isCancelled {
+                let ms = await Self.tcpProbe(host: targetHost, port: targetPort, timeoutMs: 1500)
+                self.pingSamples.append(PingSample(timestamp: Date(), latencyMs: ms))
+                if self.pingSamples.count > 40 {
+                    self.pingSamples.removeFirst(self.pingSamples.count - 40)
+                }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+    }
+
+    func stopPing() {
+        pingTask?.cancel()
+        isPinging = false
+    }
+
+    var pingStats: (min: Double, avg: Double, max: Double, jitter: Double, lossPct: Double) {
+        guard !pingSamples.isEmpty else { return (0, 0, 0, 0, 0) }
+        let ok = pingSamples.compactMap(\.latencyMs)
+        let lossPct = Double(pingSamples.count - ok.count) / Double(pingSamples.count) * 100.0
+        guard !ok.isEmpty else { return (0, 0, 0, 0, lossPct) }
+        let minV = ok.min() ?? 0
+        let maxV = ok.max() ?? 0
+        let avgV = ok.reduce(0, +) / Double(ok.count)
+        var jitter = 0.0
+        if ok.count >= 2 {
+            var diffs = 0.0
+            for i in 1..<ok.count { diffs += abs(ok[i] - ok[i - 1]) }
+            jitter = diffs / Double(ok.count - 1)
+        }
+        return (minV, avgV, maxV, jitter, lossPct)
     }
 }
