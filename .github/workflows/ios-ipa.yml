@@ -1,0 +1,86 @@
+name: Build & Publish AirScope iOS (.ipa)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach AirScope-iOS.ipa (e.g. v3.0.3)"
+        required: true
+        default: "v3.0.3"
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate iOS AppIcon asset catalog from official AirScope logo
+        run: |
+          ICON_DIR="ios/AirScope/Assets.xcassets/AppIcon.appiconset"
+          mkdir -p "$ICON_DIR"
+          cat <<'EOF' > ios/AirScope/Assets.xcassets/Contents.json
+          { "info": { "version": 1, "author": "xcode" } }
+          EOF
+          sips -z 1024 1024 assets/airscope-logo.png --out "$ICON_DIR/AppIcon-1024.png"
+          cat <<'EOF' > "$ICON_DIR/Contents.json"
+          {
+            "images" : [
+              {
+                "filename" : "AppIcon-1024.png",
+                "idiom" : "universal",
+                "platform" : "ios",
+                "size" : "1024x1024"
+              }
+            ],
+            "info" : {
+              "author" : "xcode",
+              "version" : 1
+            }
+          }
+          EOF
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app bundle (iphoneos)
+        working-directory: ios
+        run: |
+          xcodebuild \
+            -project AirScope.xcodeproj \
+            -scheme AirScope \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package AirScope-iOS.ipa & SHA-256 Checksum
+        run: |
+          mkdir -p dist_ios/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/AirScope.app dist_ios/Payload/
+          cd dist_ios
+          zip -qry AirScope-iOS.ipa Payload
+          shasum -a 256 AirScope-iOS.ipa > SHA256SUMS-iOS.txt
+          ls -lh AirScope-iOS.ipa
+          cat SHA256SUMS-iOS.txt
+
+      - name: Upload AirScope-iOS.ipa to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          files: |
+            dist_ios/AirScope-iOS.ipa
+            dist_ios/SHA256SUMS-iOS.txt

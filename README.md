@@ -21,6 +21,10 @@
 
 - **1-Click Direct EXE**: [`release/AirScope.exe`](https://github.com/dyemspol/Airscope/raw/main/release/AirScope.exe)
 - **SHA-256 Checksum**: [`release/SHA256SUMS.txt`](release/SHA256SUMS.txt)
+- **iPhone / iOS Native App (`.ipa`)**: Download **`AirScope-iOS.ipa`** from **[GitHub Releases](https://github.com/dyemspol/Airscope/releases)** and install directly on your iPhone (iOS 16+) without the App Store using **Sideloadly** or **AltStore** (free Apple ID, works from Windows):
+  1. Download `AirScope-iOS.ipa` from Releases.
+  2. Connect your iPhone via USB and drag `AirScope-iOS.ipa` into **Sideloadly** (or **AltStore**) on Windows, sign with your free Apple ID.
+  3. On iPhone: **Settings → General → VPN & Device Management → Trust** your Apple ID, and enable **Settings → Privacy & Security → Developer Mode**.
 
 ---
 

@@ -1,0 +1,42 @@
+name: AirScope
+options:
+  bundleIdPrefix: com.dyemspol
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15.4"
+settings:
+  base:
+    MARKETING_VERSION: "3.0.2"
+    CURRENT_PROJECT_VERSION: "3"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGNING_REQUIRED: NO
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  AirScope:
+    type: application
+    platform: iOS
+    sources:
+      - path: AirScope
+    info:
+      path: AirScope/Info.plist
+      properties:
+        CFBundleDisplayName: AirScope
+        CFBundleName: AirScope
+        CFBundleShortVersionString: "3.0.2"
+        CFBundleVersion: "3"
+        UILaunchScreen:
+          UIColorName: ""
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocationWhenInUseUsageDescription: "AirScope uses Location access to read the current Wi-Fi SSID and BSSID on iOS."
+        NSLocalNetworkUsageDescription: "AirScope scans your local Wi-Fi subnet to identify your router, gateway latency, and connected APs."
+        NSFaceIDUsageDescription: "AirScope uses Face ID to protect your local network telemetry when App Lock is enabled."
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dyemspol.airscope
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
